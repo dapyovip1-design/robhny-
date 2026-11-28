@@ -447,7 +447,7 @@
         <div id="view-tasks" class="glass p-5 rounded-2xl space-y-4">
             <h3 class="text-sm font-bold text-white flex items-center gap-1">📌 مهام الإعلانات والمواقع</h3>
 
-            <button type="button" onclick="switchTab('moonetix')" class="w-full text-right rounded-2xl border border-cyan-400/30 bg-gradient-to-l from-cyan-500/15 to-blue-500/10 p-4 flex items-center gap-3 hover:border-cyan-300/60 transition">
+            <button type="button" onclick="openMoonetixOfferwallPage()" class="w-full text-right rounded-2xl border border-cyan-400/30 bg-gradient-to-l from-cyan-500/15 to-blue-500/10 p-4 flex items-center gap-3 hover:border-cyan-300/60 transition">
                 <span class="w-14 h-14 shrink-0 rounded-2xl bg-cyan-500/15 border border-cyan-400/25 flex items-center justify-center text-3xl">🎁</span>
                 <span class="flex-1 min-w-0">
                     <span class="block text-sm font-black text-white">عروض Moonetix</span>
@@ -456,7 +456,7 @@
                 <span class="text-cyan-300 text-xl">←</span>
             </button>
 
-            <button type="button" onclick="switchTab('clixwall')" class="w-full text-right rounded-2xl border border-blue-400/30 bg-gradient-to-l from-blue-500/15 to-indigo-500/10 p-4 flex items-center gap-3 hover:border-blue-300/60 transition">
+            <button type="button" onclick="openClixwallOfferwallPage()" class="w-full text-right rounded-2xl border border-blue-400/30 bg-gradient-to-l from-blue-500/15 to-indigo-500/10 p-4 flex items-center gap-3 hover:border-blue-300/60 transition">
                 <span class="w-14 h-14 shrink-0 rounded-2xl bg-blue-500/15 border border-blue-400/25 flex items-center justify-center text-3xl">🎁</span>
                 <span class="flex-1 min-w-0">
                     <span class="block text-sm font-black text-white">عروض ClixWall</span>
@@ -472,33 +472,6 @@
                 </div>
             </div>
         </div>
-
-        <!-- صفحة عروض Moonetix -->
-        <section id="view-moonetix" class="hidden glass p-4 rounded-2xl space-y-3">
-            <div class="flex items-center justify-between gap-3">
-                <div>
-                    <h2 class="text-lg font-black text-white">🎁 عروض Moonetix</h2>
-                    <p class="text-[11px] text-gray-400 mt-1">العروض مرتبطة بحسابك في ربحني</p>
-                </div>
-                <button type="button" onclick="switchTab('tasks')" class="shrink-0 bg-gray-800 border border-gray-700 text-gray-200 px-3 py-2 rounded-xl text-xs font-bold">رجوع ←</button>
-            </div>
-            <p id="moonetix-status" class="text-xs text-gray-300 text-center py-2">جاري تجهيز رابط العروض الآمن لحسابك...</p>
-            <iframe id="moonetix-frame" title="جدار عروض Moonetix" src="about:blank" class="w-full rounded-xl bg-white" style="height:85vh;min-height:650px;border:0" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write"></iframe>
-            <a id="moonetix-open-link" href="#" class="hidden text-center text-xs font-bold text-cyan-300 underline py-2">إعادة محاولة تحميل العروض</a>
-        </section>
-
-        <!-- صفحة عروض ClixWall -->
-        <section id="view-clixwall" class="hidden glass p-4 rounded-2xl space-y-3">
-            <div class="flex items-center justify-between gap-3">
-                <div>
-                    <h2 class="text-lg font-black text-white">🎁 عروض ClixWall</h2>
-                    <p class="text-[11px] text-gray-400 mt-1">العروض مرتبطة بمعرّف حسابك في ربحني</p>
-                </div>
-                <button type="button" onclick="switchTab('tasks')" class="shrink-0 bg-gray-800 border border-gray-700 text-gray-200 px-3 py-2 rounded-xl text-xs font-bold">رجوع ←</button>
-            </div>
-            <p id="clixwall-status" class="text-xs text-gray-300 text-center py-2">جاري تجهيز عروض ClixWall...</p>
-            <iframe id="clixwall-frame" title="عروض ClixWall" src="about:blank" class="w-full rounded-xl bg-white" style="height:85vh;min-height:650px;border:0" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write"></iframe>
-        </section>
 
         <!-- صفحة دعوة الأصدقاء -->
         <div id="view-referrals" class="hidden glass p-5 rounded-2xl space-y-4 referral-fullscreen">
@@ -880,10 +853,6 @@
                 initializedUserId = null;
                 moonetixLinkUserId = null;
                 moonetixLinkPromise = null;
-                const moonetixFrame = document.getElementById('moonetix-frame');
-                if (moonetixFrame) { moonetixFrame.src = 'about:blank'; delete moonetixFrame.dataset.userId; }
-                const clixwallFrame = document.getElementById('clixwall-frame');
-                if (clixwallFrame) { clixwallFrame.src = 'about:blank'; delete clixwallFrame.dataset.userId; }
                 document.getElementById('app-section').classList.add('hidden');
                 document.getElementById('admin-section').classList.add('hidden');
                 document.getElementById('auth-section').classList.remove('hidden');
@@ -1391,7 +1360,7 @@
                 if (page) page.classList.add('hidden');
             });
             const dashboardNav = document.getElementById('dashboard-navigation');
-            if (dashboardNav) dashboardNav.classList.toggle('hidden', ['referrals', 'moonetix', 'clixwall'].includes(tab));
+            if (dashboardNav) dashboardNav.classList.toggle('hidden', tab === 'referrals');
             ['wallet', 'tasks', 'contests', 'advertiser'].forEach(t => {
                 const btn = document.getElementById('tab-' + t);
                 if (btn) {
@@ -1413,14 +1382,6 @@
                 window.scrollTo(0, 0);
                 loadReferralStats();
                 startReferralAutoRefresh();
-            }
-            if (tab === 'moonetix') {
-                window.scrollTo(0, 0);
-                loadMoonetixOfferwall();
-            }
-            if (tab === 'clixwall') {
-                window.scrollTo(0, 0);
-                loadClixwallOfferwall();
             }
         }
 
@@ -1993,74 +1954,58 @@
             }
         }
 
-        async function loadMoonetixOfferwall(force = false) {
-            const frame = document.getElementById('moonetix-frame');
-            const status = document.getElementById('moonetix-status');
-            const openLink = document.getElementById('moonetix-open-link');
-            if (!frame || !currentUser?.id) return;
+        // فتح Moonetix في صفحة ويب مستقلة مع رابط آمن مرتبط بحساب المستخدم.
+        async function openMoonetixOfferwallPage() {
+            if (!currentUser?.id) {
+                alert('سجّل الدخول أولاً لفتح العروض.');
+                return;
+            }
 
-            if (!force && moonetixLinkUserId === currentUser.id && frame.dataset.userId === currentUser.id && frame.src !== 'about:blank') return;
-            if (moonetixLinkPromise && !force) return moonetixLinkPromise;
+            // فتح نافذة فارغة فور الضغط حتى لا يمنع المتصفح النافذة المنبثقة أثناء انتظار الرابط الآمن.
+            const offerWindow = window.open('about:blank', '_blank');
+            if (!offerWindow) {
+                alert('المتصفح منع فتح الصفحة الجديدة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم حاول مرة أخرى.');
+                return;
+            }
+            try {
+                offerWindow.document.title = 'جاري فتح عروض Moonetix...';
+                offerWindow.document.body.innerHTML = '<div style="font-family:Arial,sans-serif;text-align:center;margin:20vh 16px;color:#222"><h2>جاري تجهيز عروض Moonetix</h2><p>لحظات من فضلك...</p></div>';
 
-            const userIdAtStart = currentUser.id;
-            if (status) status.textContent = 'جاري إنشاء رابط آمن لحسابك...';
-            if (openLink) openLink.classList.add('hidden');
+                const userIdAtStart = currentUser.id;
+                const { data, error } = await supabaseClient.functions.invoke('moonetix-offerwall-link');
+                if (error) throw error;
+                if (!data?.success || typeof data.url !== 'string') throw new Error(data?.error || 'لم يتم إنشاء رابط الجدار');
 
-            moonetixLinkPromise = (async () => {
-                try {
-                    const { data, error } = await supabaseClient.functions.invoke('moonetix-offerwall-link');
-                    if (error) throw error;
-                    if (!data?.success || typeof data.url !== 'string') throw new Error(data?.error || 'لم يتم إنشاء رابط الجدار');
-
-                    const signedUrl = new URL(data.url);
-                    if (signedUrl.origin !== 'https://wall.moonetix.com' || !signedUrl.pathname.startsWith('/3b77d76227de9519215770db')) {
-                        throw new Error('رابط جدار العروض غير متوقع');
-                    }
-                    if (!currentUser || currentUser.id !== userIdAtStart) return;
-
-                    frame.src = signedUrl.toString();
-                    frame.dataset.userId = userIdAtStart;
-                    moonetixLinkUserId = userIdAtStart;
-                    if (openLink) {
-                        openLink.href = '#';
-                        openLink.target = '';
-                        openLink.onclick = null;
-                        openLink.classList.add('hidden');
-                    }
-                    if (status) status.textContent = 'تم تجهيز جدار العروض المرتبط بحسابك.';
-                } catch (error) {
-                    console.error('Moonetix offerwall link failed:', error);
-                    if (status) status.textContent = 'تعذر تجهيز جدار العروض. اضغط إعادة المحاولة.';
-                    if (openLink) {
-                        openLink.textContent = 'إعادة محاولة تحميل العروض';
-                        openLink.href = '#';
-                        openLink.target = '';
-                        openLink.onclick = (event) => { event.preventDefault(); loadMoonetixOfferwall(true); };
-                        openLink.classList.remove('hidden');
-                    }
-                } finally {
-                    moonetixLinkPromise = null;
+                const signedUrl = new URL(data.url);
+                if (signedUrl.origin !== 'https://wall.moonetix.com' || !signedUrl.pathname.startsWith('/3b77d76227de9519215770db')) {
+                    throw new Error('رابط جدار العروض غير متوقع');
                 }
-            })();
-            return moonetixLinkPromise;
+                if (!currentUser || currentUser.id !== userIdAtStart) {
+                    throw new Error('تغير الحساب الحالي. سجّل الدخول مرة أخرى.');
+                }
+                offerWindow.location.replace(signedUrl.toString());
+            } catch (error) {
+                console.error('Moonetix offerwall open failed:', error);
+                try { offerWindow.close(); } catch (_) {}
+                alert('تعذر فتح عروض Moonetix: ' + (error.message || 'خطأ غير معروف'));
+            }
         }
 
-        function loadClixwallOfferwall() {
-            const frame = document.getElementById('clixwall-frame');
-            const status = document.getElementById('clixwall-status');
-            if (!frame || !currentUser?.id) {
-                if (status) status.textContent = 'سجّل الدخول أولاً لفتح العروض.';
+        // فتح ClixWall في صفحة ويب مستقلة مع تمرير UUID الخاص بالمستخدم الحالي.
+        function openClixwallOfferwallPage() {
+            if (!currentUser?.id) {
+                alert('سجّل الدخول أولاً لفتح العروض.');
                 return;
             }
             const clixwallUrl = new URL('https://clixwall.com/wall');
             clixwallUrl.searchParams.set('api', 'a544da52dd1ce9a7718f5938b2a4b0d9');
             clixwallUrl.searchParams.set('user', currentUser.id);
             clixwallUrl.searchParams.set('theme', 'dark');
-            if (frame.dataset.userId !== currentUser.id || frame.src === 'about:blank') {
-                frame.src = clixwallUrl.toString();
-                frame.dataset.userId = currentUser.id;
+            const offerWindow = window.open(clixwallUrl.toString(), '_blank');
+            if (offerWindow) offerWindow.opener = null;
+            if (!offerWindow) {
+                alert('المتصفح منع فتح الصفحة الجديدة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم حاول مرة أخرى.');
             }
-            if (status) status.textContent = 'تم تجهيز عروض ClixWall المرتبطة بحسابك.';
         }
 
         async function loadTasks() {
