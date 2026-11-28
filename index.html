@@ -457,6 +457,18 @@
                 <iframe id="clixwall-frame" title="عروض ومهام ClixWall" src="about:blank" class="w-full rounded-xl bg-white" style="height:650px;border:0" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write"></iframe>
                 <p class="text-[10px] text-gray-500 leading-5">تُضاف المكافآت بعد تأكيد إتمام العرض من مزود الخدمة وربط نظام المكافآت.</p>
             </div>
+            <div class="rounded-2xl border border-cyan-500/30 bg-gray-900/70 p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h4 class="text-sm font-black text-white">🌟 عروض ومكافآت Moonetix</h4>
+                        <p class="text-[11px] text-gray-400 mt-1">أكمل العروض المتاحة واجمع نقاط ربحني بعد تأكيدها</p>
+                    </div>
+                    <span class="text-[10px] text-cyan-300 bg-cyan-500/10 px-2 py-1 rounded-lg">Moonetix</span>
+                </div>
+                <p id="moonetix-status" class="text-xs text-gray-300 text-center py-2">جاري تجهيز جدار العروض الآمن...</p>
+                <iframe id="moonetix-frame" title="جدار عروض Moonetix" src="about:blank" class="w-full rounded-xl bg-white" style="height:85vh;min-height:650px;border:0" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write"></iframe>
+                <a id="moonetix-open-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-center text-xs font-bold text-cyan-300 underline py-2">لو الجدار لم يظهر، افتحه في صفحة جديدة</a>
+            </div>
             <div id="tasks-list" class="space-y-2.5">
                 <p class="text-xs text-gray-400 text-center py-3">جاري تحميل المهام...</p>
             </div>
@@ -794,6 +806,8 @@
             }, delay);
         }
         let currentUser = null;
+        let moonetixLinkUserId = null;
+        let moonetixLinkPromise = null;
         let currentUserIsAdmin = false;
         let currentBalance = 0;
         let selectedTaskForProof = null;
@@ -838,6 +852,10 @@
                 currentUser = null;
                 currentUserIsAdmin = false;
                 initializedUserId = null;
+                moonetixLinkUserId = null;
+                moonetixLinkPromise = null;
+                const moonetixFrame = document.getElementById('moonetix-frame');
+                if (moonetixFrame) { moonetixFrame.src = 'about:blank'; delete moonetixFrame.dataset.userId; }
                 document.getElementById('app-section').classList.add('hidden');
                 document.getElementById('admin-section').classList.add('hidden');
                 document.getElementById('auth-section').classList.remove('hidden');
@@ -1939,6 +1957,56 @@
             }
         }
 
+        async function loadMoonetixOfferwall(force = false) {
+            const frame = document.getElementById('moonetix-frame');
+            const status = document.getElementById('moonetix-status');
+            const openLink = document.getElementById('moonetix-open-link');
+            if (!frame || !currentUser?.id) return;
+
+            if (!force && moonetixLinkUserId === currentUser.id && frame.dataset.userId === currentUser.id && frame.src !== 'about:blank') return;
+            if (moonetixLinkPromise && !force) return moonetixLinkPromise;
+
+            const userIdAtStart = currentUser.id;
+            if (status) status.textContent = 'جاري إنشاء رابط آمن لحسابك...';
+            if (openLink) openLink.classList.add('hidden');
+
+            moonetixLinkPromise = (async () => {
+                try {
+                    const { data, error } = await supabaseClient.functions.invoke('moonetix-offerwall-link');
+                    if (error) throw error;
+                    if (!data?.success || typeof data.url !== 'string') throw new Error(data?.error || 'لم يتم إنشاء رابط الجدار');
+
+                    const signedUrl = new URL(data.url);
+                    if (signedUrl.origin !== 'https://wall.moonetix.com' || !signedUrl.pathname.startsWith('/3b77d76227de9519215770db')) {
+                        throw new Error('رابط جدار العروض غير متوقع');
+                    }
+                    if (!currentUser || currentUser.id !== userIdAtStart) return;
+
+                    frame.src = signedUrl.toString();
+                    frame.dataset.userId = userIdAtStart;
+                    moonetixLinkUserId = userIdAtStart;
+                    if (openLink) {
+                        openLink.href = signedUrl.toString();
+                        openLink.classList.remove('hidden');
+                    }
+                    if (status) status.textContent = 'تم تجهيز جدار العروض المرتبط بحسابك.';
+                } catch (error) {
+                    console.error('Moonetix offerwall link failed:', error);
+                    if (status) status.textContent = 'تعذر تجهيز جدار العروض. اضغط إعادة المحاولة.';
+                    if (openLink) {
+                        openLink.textContent = 'إعادة محاولة تحميل جدار العروض';
+                        openLink.href = '#';
+                        openLink.target = '';
+                        openLink.onclick = (event) => { event.preventDefault(); loadMoonetixOfferwall(true); };
+                        openLink.classList.remove('hidden');
+                    }
+                } finally {
+                    moonetixLinkPromise = null;
+                }
+            })();
+            return moonetixLinkPromise;
+        }
+
         async function loadTasks() {
             const tasksList = document.getElementById('tasks-list');
             // ClixWall offerwall: pass the authenticated Supabase user ID, never an email.
@@ -1950,6 +2018,7 @@
                 clixwallUrl.searchParams.set('theme', 'dark');
                 if (clixwallFrame.src !== clixwallUrl.toString()) clixwallFrame.src = clixwallUrl.toString();
             }
+            await loadMoonetixOfferwall();
             
             const { data: tasks } = await supabaseClient
                 .from('site_tasks')
