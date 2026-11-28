@@ -446,6 +446,17 @@
         <!-- قسم المهام -->
         <div id="view-tasks" class="glass p-5 rounded-2xl space-y-3">
             <h3 class="text-sm font-bold text-white flex items-center gap-1">📌 مهام الإعلانات والمواقع</h3>
+            <div class="rounded-2xl border border-blue-500/30 bg-gray-900/70 p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h4 class="text-sm font-black text-white">🎁 عروض ومهام إضافية</h4>
+                        <p class="text-[11px] text-gray-400 mt-1">أكمل العروض المتاحة لتحصل على مكافآت بعد تأكيدها</p>
+                    </div>
+                    <span class="text-[10px] text-blue-300 bg-blue-500/10 px-2 py-1 rounded-lg">ClixWall</span>
+                </div>
+                <iframe id="clixwall-frame" title="عروض ومهام ClixWall" src="about:blank" class="w-full rounded-xl bg-white" style="height:650px;border:0" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write"></iframe>
+                <p class="text-[10px] text-gray-500 leading-5">تُضاف المكافآت بعد تأكيد إتمام العرض من مزود الخدمة وربط نظام المكافآت.</p>
+            </div>
             <div id="tasks-list" class="space-y-2.5">
                 <p class="text-xs text-gray-400 text-center py-3">جاري تحميل المهام...</p>
             </div>
@@ -1930,6 +1941,15 @@
 
         async function loadTasks() {
             const tasksList = document.getElementById('tasks-list');
+            // ClixWall offerwall: pass the authenticated Supabase user ID, never an email.
+            const clixwallFrame = document.getElementById('clixwall-frame');
+            if (clixwallFrame && currentUser?.id) {
+                const clixwallUrl = new URL('https://clixwall.com/wall');
+                clixwallUrl.searchParams.set('api', 'a544da52dd1ce9a7718f5938b2a4b0d9');
+                clixwallUrl.searchParams.set('user', currentUser.id);
+                clixwallUrl.searchParams.set('theme', 'dark');
+                if (clixwallFrame.src !== clixwallUrl.toString()) clixwallFrame.src = clixwallUrl.toString();
+            }
             
             const { data: tasks } = await supabaseClient
                 .from('site_tasks')
