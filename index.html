@@ -2775,7 +2775,7 @@
         async function openSupportUserProfile(userId) {
             if (!currentUserIsAdmin || !userId) return;
             const { data, error } = await supabaseClient.from('profiles')
-                .select('id,username,email,full_name,first_name,last_name,avatar,balance,is_banned,ban_reason')
+                .select('id,username,email,first_name,last_name,avatar,balance,is_banned,ban_reason')
                 .eq('id', userId).maybeSingle();
             if (error || !data) return showRobhnyNotice('تعذر تحميل ملف المستخدم: ' + (error?.message || 'المستخدم غير موجود'), 'warning');
             supportSelectedProfile = data;
