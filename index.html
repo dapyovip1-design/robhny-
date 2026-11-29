@@ -753,6 +753,29 @@
         </div>
     </div>
 
+    <!-- تفاصيل المستخدم للمشرف -->
+    <div id="support-user-profile-modal" class="hidden fixed inset-0 bg-black/90 backdrop-blur-sm items-center justify-center p-4 z-[90]">
+        <div class="w-full max-w-sm rounded-3xl border border-sky-400/30 bg-[#0b1728] p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="font-black text-sky-300">👤 ملف المستخدم</h3>
+                <button type="button" onclick="closeSupportUserProfile()" class="w-9 h-9 rounded-xl bg-gray-800 text-gray-300">✕</button>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+                <img id="support-profile-avatar" src="" alt="صورة المستخدم" class="w-24 h-24 rounded-full object-cover border-2 border-sky-400 bg-gray-800">
+                <b id="support-profile-name" class="text-white text-lg"></b>
+                <span id="support-profile-email" class="text-xs text-gray-400 break-all text-center"></span>
+                <span id="support-profile-balance" class="text-sm font-black text-emerald-300"></span>
+                <span id="support-profile-ban-status" class="text-xs"></span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="promptSupportProfileBalance(1)" class="rounded-xl bg-emerald-500/15 text-emerald-300 py-2.5 text-xs font-bold">➕ زيادة نقاط</button>
+                <button type="button" onclick="promptSupportProfileBalance(-1)" class="rounded-xl bg-amber-500/15 text-amber-300 py-2.5 text-xs font-bold">➖ خصم نقاط</button>
+            </div>
+            <button id="support-profile-ban-button" type="button" class="w-full rounded-xl bg-red-500/15 text-red-300 py-2.5 text-xs font-bold" onclick="toggleSupportProfileBan()">حظر المستخدم</button>
+            <button type="button" onclick="closeSupportUserProfile()" class="w-full rounded-xl bg-gray-800 text-gray-300 py-2.5 text-xs font-bold">إغلاق</button>
+        </div>
+    </div>
+
     <!-- نافذة الإشعارات -->
     <div id="notifications-modal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
         <div class="glass w-full max-w-sm p-5 rounded-2xl space-y-3 border border-emerald-500/40">
@@ -2737,6 +2760,80 @@
             supportChatRefreshTimer = null;
         }
 
+        let supportSelectedProfile = null;
+        function supportProfileAvatar(avatar) {
+            if (avatar && avatar.startsWith('builtin:')) {
+                const index = Number(avatar.split(':')[1]);
+                return profileAvatarImages[index] || profileAvatarImages[0] || '';
+            }
+            return avatar || profileAvatarImages[0] || '';
+        }
+        function supportProfileDisplayName(profile) {
+            const full = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ').trim();
+            return full || profile?.username || profile?.full_name || profile?.email || 'مستخدم';
+        }
+        async function openSupportUserProfile(userId) {
+            if (!currentUserIsAdmin || !userId) return;
+            const { data, error } = await supabaseClient.from('profiles')
+                .select('id,username,email,full_name,first_name,last_name,avatar,balance,is_banned,ban_reason')
+                .eq('id', userId).maybeSingle();
+            if (error || !data) return showRobhnyNotice('تعذر تحميل ملف المستخدم: ' + (error?.message || 'المستخدم غير موجود'), 'warning');
+            supportSelectedProfile = data;
+            document.getElementById('support-profile-avatar').src = supportProfileAvatar(data.avatar);
+            document.getElementById('support-profile-name').textContent = supportProfileDisplayName(data);
+            document.getElementById('support-profile-email').textContent = data.email || 'لا يوجد بريد إلكتروني';
+            document.getElementById('support-profile-balance').textContent = Number(data.balance || 0).toLocaleString('ar-EG') + ' نقطة';
+            const banned = data.is_banned === true;
+            const status = document.getElementById('support-profile-ban-status');
+            status.textContent = banned ? ('🚫 الحساب محظور' + (data.ban_reason ? ' — ' + data.ban_reason : '')) : '✅ الحساب نشط';
+            status.className = 'text-xs ' + (banned ? 'text-red-300' : 'text-emerald-300');
+            const banButton = document.getElementById('support-profile-ban-button');
+            banButton.textContent = banned ? 'فك حظر المستخدم' : 'حظر المستخدم';
+            banButton.className = 'w-full rounded-xl py-2.5 text-xs font-bold ' + (banned ? 'bg-blue-500/15 text-blue-300' : 'bg-red-500/15 text-red-300');
+            const modal = document.getElementById('support-user-profile-modal');
+            modal.classList.remove('hidden'); modal.classList.add('flex');
+        }
+        function closeSupportUserProfile() {
+            const modal = document.getElementById('support-user-profile-modal');
+            modal.classList.add('hidden'); modal.classList.remove('flex');
+        }
+        async function promptSupportProfileBalance(direction) {
+            if (!supportSelectedProfile) return;
+            const raw = prompt(direction > 0 ? 'اكتب عدد النقاط التي تريد إضافتها:' : 'اكتب عدد النقاط التي تريد خصمها:', '100');
+            if (raw === null) return;
+            const amount = Number(raw);
+            if (!Number.isSafeInteger(amount) || amount <= 0) return showRobhnyNotice('اكتب عدد نقاط صحيحًا أكبر من صفر.', 'warning');
+            await modifyUserBalance(supportSelectedProfile.id, direction * amount);
+            const { data } = await supabaseClient.from('profiles').select('balance').eq('id', supportSelectedProfile.id).maybeSingle();
+            if (data) {
+                supportSelectedProfile.balance = data.balance;
+                document.getElementById('support-profile-balance').textContent = Number(data.balance || 0).toLocaleString('ar-EG') + ' نقطة';
+            }
+        }
+        async function toggleSupportProfileBan() {
+            if (!supportSelectedProfile) return;
+            const banned = supportSelectedProfile.is_banned === true;
+            if (banned) {
+                await toggleBanUser(supportSelectedProfile.id, false, '');
+            } else {
+                const reason = prompt('اكتب سبب الحظر:', 'تم حظر حسابك بسبب مخالفة شروط الاستخدام');
+                if (reason === null) return;
+                await toggleBanUser(supportSelectedProfile.id, true, reason);
+            }
+            const { data } = await supabaseClient.from('profiles')
+                .select('is_banned,ban_reason').eq('id', supportSelectedProfile.id).maybeSingle();
+            if (data) {
+                supportSelectedProfile.is_banned = data.is_banned;
+                supportSelectedProfile.ban_reason = data.ban_reason;
+                const status = document.getElementById('support-profile-ban-status');
+                status.textContent = data.is_banned ? ('🚫 الحساب محظور' + (data.ban_reason ? ' — ' + data.ban_reason : '')) : '✅ الحساب نشط';
+                status.className = 'text-xs ' + (data.is_banned ? 'text-red-300' : 'text-emerald-300');
+                const btn = document.getElementById('support-profile-ban-button');
+                btn.textContent = data.is_banned ? 'فك حظر المستخدم' : 'حظر المستخدم';
+                btn.className = 'w-full rounded-xl py-2.5 text-xs font-bold ' + (data.is_banned ? 'bg-blue-500/15 text-blue-300' : 'bg-red-500/15 text-red-300');
+            }
+        }
+
         async function loadSupportAdminInbox() {
             const host = document.getElementById('support-admin-inbox');
             if (!host || !currentUserIsAdmin) return;
@@ -2749,16 +2846,24 @@
             (rows || []).forEach(m => { if (!latest.has(m.user_id)) latest.set(m.user_id, m); });
             const ids = [...latest.keys()];
             if (!ids.length) { host.innerHTML = '<p class="text-xs text-gray-500 text-center py-3">لا توجد محادثات حتى الآن.</p>'; return; }
-            const { data: profiles } = await supabaseClient.from('profiles').select('id,username,email,full_name').in('id', ids);
+            const { data: profiles } = await supabaseClient.from('profiles').select('id,username,email,full_name,first_name,last_name,avatar,balance,is_banned').in('id', ids);
             supportChatProfiles = Object.fromEntries((profiles || []).map(p => [p.id, p]));
             const unreadByUser = {};
             (rows || []).forEach(m => { if (m.sender_role === 'user' && !m.is_read) unreadByUser[m.user_id] = (unreadByUser[m.user_id] || 0) + 1; });
             host.innerHTML = ids.map(id => {
                 const p = supportChatProfiles[id] || {};
-                const label = p.username || p.full_name || p.email || 'مستخدم';
+                const label = supportProfileDisplayName(p);
+                const avatar = supportProfileAvatar(p.avatar);
                 const last = latest.get(id);
                 const unread = unreadByUser[id] || 0;
-                return `<button type="button" onclick="openSupportAdminConversation('${id}')" class="w-full text-right rounded-xl border ${supportChatTargetUserId === id ? 'border-sky-400 bg-sky-950/50' : 'border-gray-800 bg-gray-900'} p-3 flex items-center justify-between gap-2"><span class="min-w-0"><b class="block text-xs text-white truncate">${supportEscape(label)}</b><small class="block text-[10px] text-gray-400 truncate mt-1">${supportEscape(last.message || (last.sender_role === 'user' ? 'صورة مرفقة' : 'رسالة'))}</small></span><span class="shrink-0 text-[10px] text-sky-300">${unread ? '● ' + unread + ' جديد' : 'فتح'}</span></button>`;
+                return `<div class="w-full text-right rounded-xl border ${supportChatTargetUserId === id ? 'border-sky-400 bg-sky-950/50' : 'border-gray-800 bg-gray-900'} p-3 flex items-center gap-2">
+                    <button type="button" onclick="openSupportUserProfile('${id}')" title="عرض الملف الشخصي" class="shrink-0"><img src="${avatar}" alt="" class="w-11 h-11 rounded-full object-cover border border-sky-400/50"></button>
+                    <div class="min-w-0 flex-1">
+                        <button type="button" onclick="openSupportUserProfile('${id}')" class="block text-right w-full"><b class="block text-xs text-white truncate">${supportEscape(label)}</b><small class="block text-[10px] text-gray-400 truncate">${supportEscape(p.email || '')}</small></button>
+                        <button type="button" onclick="openSupportAdminConversation('${id}')" class="block text-right w-full text-[10px] text-gray-400 truncate mt-1">${supportEscape(last.message || (last.sender_role === 'user' ? 'صورة مرفقة' : 'رسالة'))}</button>
+                    </div>
+                    <button type="button" onclick="openSupportAdminConversation('${id}')" class="shrink-0 text-[10px] text-sky-300">${unread ? '● ' + unread + ' جديد' : 'فتح'}</button>
+                </div>`;
             }).join('');
         }
 
@@ -2766,9 +2871,10 @@
             if (!currentUserIsAdmin || !userId) return;
             supportChatTargetUserId = userId;
             const p = supportChatProfiles[userId] || {};
-            supportChatTargetName = p.username || p.full_name || p.email || 'مستخدم';
-            document.getElementById('support-chat-title').textContent = '💬 ' + supportChatTargetName;
-            document.getElementById('support-chat-subtitle').textContent = 'محادثة خاصة مع هذا المستخدم فقط';
+            supportChatTargetName = supportProfileDisplayName(p);
+            const chatProfileAvatar = supportProfileAvatar(p.avatar);
+            document.getElementById('support-chat-title').innerHTML = '<span class="inline-flex items-center gap-2"><img src="' + chatProfileAvatar + '" class="w-8 h-8 rounded-full object-cover border border-sky-400/60" alt=""><span>💬 ' + supportEscape(supportChatTargetName) + '</span><button type="button" onclick="openSupportUserProfile(\'' + userId + '\')" class="text-[10px] text-sky-300 underline mr-2">عرض الملف</button></span>';
+            document.getElementById('support-chat-subtitle').textContent = 'اضغط على عرض الملف لبيانات المستخدم وإدارة حسابه';
             document.getElementById('support-chat-input').disabled = false;
             document.getElementById('support-chat-send').disabled = false;
             await loadSupportMessages();
