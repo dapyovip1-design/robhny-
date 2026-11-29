@@ -597,6 +597,36 @@
 
         <!-- محتوى لوحة الأدمن -->
         <div class="space-y-4">
+
+            <!-- إحصائيات الزيارات والمستخدمين -->
+            <section class="glass p-5 rounded-2xl border border-cyan-500/30 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <h3 class="text-sm font-black text-cyan-300">📊 إحصائيات الموقع</h3>
+                    <span id="admin-stats-updated" class="text-[10px] text-gray-500">جاري التحديث...</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-gray-900/80 border border-cyan-500/20 rounded-xl p-3">
+                        <p class="text-[10px] text-gray-400">إجمالي الزوار</p>
+                        <p id="admin-stat-visitors" class="text-2xl font-black text-cyan-300 tabular-nums">—</p>
+                        <p class="text-[9px] text-gray-500">أجهزة/متصفحات زارت الموقع</p>
+                    </div>
+                    <div class="bg-gray-900/80 border border-emerald-500/20 rounded-xl p-3">
+                        <p class="text-[10px] text-gray-400">المستخدمون المسجلون</p>
+                        <p id="admin-stat-users" class="text-2xl font-black text-emerald-300 tabular-nums">—</p>
+                        <p class="text-[9px] text-gray-500">إجمالي الحسابات</p>
+                    </div>
+                    <div class="bg-gray-900/80 border border-amber-500/20 rounded-xl p-3 col-span-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <p class="text-[10px] text-gray-400">زوار نشطون الآن</p>
+                                <p id="admin-stat-active" class="text-xl font-black text-amber-300 tabular-nums">—</p>
+                            </div>
+                            <span class="text-[10px] text-gray-500">نشاط خلال آخر 5 دقائق</span>
+                        </div>
+                    </div>
+                </div>
+                <p id="admin-stats-error" class="hidden text-[10px] text-red-300"></p>
+            </section>
             
             <!-- تحكم إعدادات المحفظة والأسعار -->
             <div class="glass p-5 rounded-2xl border border-indigo-500/30 space-y-3">
@@ -845,6 +875,32 @@
                 storage: window.localStorage
             }
         });
+
+        // تسجيل زيارة المتصفح عبر معرف عشوائي ثابت، دون تخزين بيانات شخصية للزائر.
+        let robhnyVisitorId = null;
+        function getRobhnyVisitorId() {
+            try {
+                let id = localStorage.getItem('robhny_visitor_id');
+                if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+                    id = crypto.randomUUID();
+                    localStorage.setItem('robhny_visitor_id', id);
+                }
+                return id;
+            } catch (error) {
+                console.warn('Visitor id unavailable:', error);
+                return null;
+            }
+        }
+        async function recordRobhnyVisit() {
+            if (!supabaseClient) return;
+            const visitorId = robhnyVisitorId || (robhnyVisitorId = getRobhnyVisitorId());
+            if (!visitorId) return;
+            const { error } = await supabaseClient.rpc('track_site_visit', { p_visitor_id: visitorId });
+            if (error) console.warn('Site visit tracking unavailable:', error.message);
+        }
+        // تُسجل الزيارة بعد بدء التطبيق، وتُحدّث عند عودة المستخدم المسجل.
+        setTimeout(() => recordRobhnyVisit(), 1200);
+
         let userRealtimeChannel = null;
         let realtimeRefreshTimers = {};
 
@@ -871,6 +927,8 @@
         // تابع واحد لتهيئة الحساب؛ يمنع التهيئة المكررة عند وصول أكثر من حدث مصادقة.
         async function initializeSignedInUser(user) {
             if (!user || !vpnGatePassed) return;
+            // تحديث سجل الزيارة بعد استعادة جلسة المستخدم لربط الزيارة بالحساب عند توفره.
+            setTimeout(() => recordRobhnyVisit(), 300);
             if (initializedUserId === user.id && currentUser?.id === user.id) return;
             if (authInitPromise) return authInitPromise;
             authInitPromise = (async () => {
@@ -1337,9 +1395,11 @@
             document.getElementById('admin-section').classList.remove('hidden');
             window.scrollTo(0, 0);
             loadAdminData();
+            startAdminStatsAutoRefresh();
         }
 
         function closeAdminPage() {
+            stopAdminStatsAutoRefresh();
             document.getElementById('admin-section').classList.add('hidden');
             document.getElementById('app-section').classList.remove('hidden');
             window.scrollTo(0, 0);
@@ -2342,7 +2402,41 @@
             }
         }
 
+        let adminStatsRefreshTimer = null;
+        async function loadAdminStatistics() {
+            if (!currentUserIsAdmin) return;
+            const errorEl = document.getElementById('admin-stats-error');
+            try {
+                const { data, error } = await supabaseClient.rpc('get_site_statistics');
+                if (error) throw error;
+                const stats = Array.isArray(data) ? data[0] : data;
+                if (!stats) throw new Error('لم تصل بيانات الإحصائيات');
+                document.getElementById('admin-stat-visitors').textContent = Number(stats.total_visitors || 0).toLocaleString('ar-EG');
+                document.getElementById('admin-stat-users').textContent = Number(stats.registered_users || 0).toLocaleString('ar-EG');
+                document.getElementById('admin-stat-active').textContent = Number(stats.active_visitors || 0).toLocaleString('ar-EG');
+                document.getElementById('admin-stats-updated').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                errorEl.classList.add('hidden');
+                errorEl.textContent = '';
+            } catch (error) {
+                console.warn('Admin statistics error:', error);
+                errorEl.textContent = 'تعذر تحميل الإحصائيات. نفّذ كود SQL المرفق أولاً.';
+                errorEl.classList.remove('hidden');
+            }
+        }
+        function startAdminStatsAutoRefresh() {
+            stopAdminStatsAutoRefresh();
+            adminStatsRefreshTimer = setInterval(() => {
+                const section = document.getElementById('admin-section');
+                if (currentUserIsAdmin && section && !section.classList.contains('hidden')) loadAdminStatistics();
+                else stopAdminStatsAutoRefresh();
+            }, 15000);
+        }
+        function stopAdminStatsAutoRefresh() {
+            if (adminStatsRefreshTimer) { clearInterval(adminStatsRefreshTimer); adminStatsRefreshTimer = null; }
+        }
+
         async function loadAdminData() {
+            await loadAdminStatistics();
             await loadAdminContests();
             const adminTasksList = document.getElementById('admin-tasks-list');
             const { data: tasks } = await supabaseClient.from('site_tasks').select('*').order('id', { ascending: false });
