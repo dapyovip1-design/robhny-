@@ -197,6 +197,11 @@
                     🔔
                     <span id="notif-badge" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full"></span>
                 </button>
+                <!-- أيقونة دردشة الدعم مستقلة تمامًا عن أيقونة الإشعارات -->
+                <button id="support-chat-open-btn" onclick="openSupportChat()" class="relative bg-gray-800 hover:bg-gray-700 border border-sky-500/40 px-3 py-2 rounded-xl text-sm font-bold transition flex items-center cursor-pointer" aria-label="الدردشة">
+                    💬
+                    <span id="support-chat-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-sky-500 text-white text-[10px] rounded-full items-center justify-center">0</span>
+                </button>
 
                 <span id="user-balance" class="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded-xl text-xs font-bold">0 نقطة</span>
             </div>
@@ -725,6 +730,29 @@
         </div>
     </div>
 
+    <!-- نافذة دردشة الدعم الخاصة -->
+    <div id="support-chat-modal" class="hidden fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 z-[70]">
+        <div class="w-full max-w-lg h-[min(86vh,760px)] rounded-3xl border border-sky-400/30 bg-[#08111f] shadow-2xl shadow-sky-950/40 flex flex-col overflow-hidden">
+            <div class="p-4 border-b border-sky-900/60 bg-gradient-to-l from-sky-950/70 to-gray-950 flex items-center justify-between gap-3">
+                <div><h3 id="support-chat-title" class="font-black text-sky-300">💬 دردشة ربحني</h3><p id="support-chat-subtitle" class="text-[10px] text-gray-400 mt-1">محادثة خاصة وآمنة مع فريق الدعم</p></div>
+                <button type="button" onclick="closeSupportChat()" class="w-9 h-9 rounded-xl bg-gray-800 text-gray-300">✕</button>
+            </div>
+            <div id="support-admin-inbox" class="hidden p-3 border-b border-gray-800 max-h-40 overflow-y-auto space-y-2"></div>
+            <div id="support-chat-messages" class="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+                <p class="text-center text-xs text-gray-500 py-8">جاري تحميل المحادثة...</p>
+            </div>
+            <div class="p-3 border-t border-gray-800 bg-gray-950/90 space-y-2">
+                <div id="support-image-preview" class="hidden text-[11px] text-sky-300"></div>
+                <div class="flex items-end gap-2">
+                    <label class="w-11 h-11 shrink-0 rounded-xl border border-gray-700 bg-gray-900 flex items-center justify-center text-lg cursor-pointer" title="إرفاق صورة">📎<input id="support-chat-image" type="file" accept="image/*" class="hidden" onchange="previewSupportImage(this)"></label>
+                    <textarea id="support-chat-input" rows="1" maxlength="2000" placeholder="اكتب رسالتك هنا..." class="flex-1 resize-none bg-gray-900 border border-gray-700 focus:border-sky-500 rounded-xl p-3 text-sm text-white outline-none"></textarea>
+                    <button id="support-chat-send" type="button" onclick="sendSupportMessage()" class="h-11 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black">إرسال</button>
+                </div>
+                <p id="support-chat-status" class="text-[10px] text-gray-500"></p>
+            </div>
+        </div>
+    </div>
+
     <!-- نافذة الإشعارات -->
     <div id="notifications-modal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
         <div class="glass w-full max-w-sm p-5 rounded-2xl space-y-3 border border-emerald-500/40">
@@ -853,6 +881,7 @@
                 initializedUserId = null;
                 moonetixLinkUserId = null;
                 moonetixLinkPromise = null;
+                if (supportChatChannel) { supabaseClient.removeChannel(supportChatChannel); supportChatChannel = null; }
                 document.getElementById('app-section').classList.add('hidden');
                 document.getElementById('admin-section').classList.add('hidden');
                 document.getElementById('auth-section').classList.remove('hidden');
@@ -1121,6 +1150,8 @@
 
             // تشغيل قناة واحدة فقط لكل مستخدم لتجنب تكرار الاستماع عند إعادة تهيئة الحساب.
             setupUserRealtime(user);
+            setupSupportChatRealtime();
+            await updateSupportChatBadge();
             await loadMyWithdrawals();
         }
 
@@ -2640,6 +2671,205 @@
                 status.textContent = 'تم إرسال الرسالة بنجاح.';
                 setTimeout(closePrivateMessageModal, 900);
             } catch (e) { status.textContent = 'تعذر الإرسال: ' + (e.message || e); }
+        }
+
+        // ===== دردشة ربحني الخاصة (لا تستخدم جدول الإشعارات لعرض المحادثات) =====
+        const SUPPORT_CHAT_BUCKET = 'support-chat';
+        let supportChatTargetUserId = null;
+        let supportChatTargetName = '';
+        let supportChatChannel = null;
+        let supportChatRefreshTimer = null;
+        let supportChatPendingImage = null;
+        let supportChatProfiles = {};
+
+        function supportEscape(value) { return escapeLeaderboardText(value); }
+        function previewSupportImage(input) {
+            supportChatPendingImage = input?.files?.[0] || null;
+            const box = document.getElementById('support-image-preview');
+            if (!box) return;
+            if (!supportChatPendingImage) { box.classList.add('hidden'); box.textContent = ''; return; }
+            if (!supportChatPendingImage.type.startsWith('image/')) { supportChatPendingImage = null; input.value = ''; showRobhnyNotice('الملف المرفق يجب أن يكون صورة.', 'warning'); return; }
+            if (supportChatPendingImage.size > 5 * 1024 * 1024) { supportChatPendingImage = null; input.value = ''; showRobhnyNotice('حجم الصورة يجب ألا يتجاوز 5 ميجابايت.', 'warning'); return; }
+            box.textContent = '📷 الصورة جاهزة للإرسال: ' + supportChatPendingImage.name;
+            box.classList.remove('hidden');
+        }
+
+        async function updateSupportChatBadge() {
+            if (!currentUser) return;
+            let query = supabaseClient.from('support_messages').select('id', { count: 'exact', head: true }).eq('is_read', false);
+            query = currentUserIsAdmin ? query.eq('sender_role', 'user') : query.eq('user_id', currentUser.id).eq('sender_role', 'admin');
+            const { count, error } = await query;
+            if (error) { console.warn('Support unread count:', error); return; }
+            const badge = document.getElementById('support-chat-badge');
+            if (!badge) return;
+            const n = Number(count || 0);
+            badge.textContent = n > 99 ? '99+' : String(n);
+            badge.classList.toggle('hidden', n === 0);
+            badge.classList.toggle('flex', n > 0);
+        }
+
+        async function openSupportChat() {
+            if (!currentUser) return showRobhnyNotice('سجّل الدخول أولاً لفتح الدردشة.', 'warning');
+            const modal = document.getElementById('support-chat-modal');
+            modal.classList.remove('hidden');
+            document.getElementById('support-admin-inbox').classList.toggle('hidden', !currentUserIsAdmin);
+            document.getElementById('support-chat-title').textContent = currentUserIsAdmin ? '💬 صندوق محادثات الدعم' : '💬 دردشة ربحني';
+            document.getElementById('support-chat-subtitle').textContent = currentUserIsAdmin ? 'اختر مستخدمًا لفتح محادثته الخاصة' : 'محادثة خاصة بينك وبين فريق الدعم';
+            if (currentUserIsAdmin) {
+                supportChatTargetUserId = null;
+                document.getElementById('support-chat-messages').innerHTML = '<p class="text-center text-xs text-gray-500 py-8">اختر محادثة من القائمة بالأعلى.</p>';
+                document.getElementById('support-chat-input').disabled = true;
+                document.getElementById('support-chat-send').disabled = true;
+                await loadSupportAdminInbox();
+            } else {
+                supportChatTargetUserId = currentUser.id;
+                supportChatTargetName = 'المستخدم';
+                document.getElementById('support-chat-input').disabled = false;
+                document.getElementById('support-chat-send').disabled = false;
+                await loadSupportMessages();
+            }
+            await updateSupportChatBadge();
+        }
+
+        function closeSupportChat() {
+            document.getElementById('support-chat-modal')?.classList.add('hidden');
+            if (supportChatRefreshTimer) clearInterval(supportChatRefreshTimer);
+            supportChatRefreshTimer = null;
+        }
+
+        async function loadSupportAdminInbox() {
+            const host = document.getElementById('support-admin-inbox');
+            if (!host || !currentUserIsAdmin) return;
+            host.innerHTML = '<p class="text-xs text-gray-500 text-center">جاري تحميل المحادثات...</p>';
+            const { data: rows, error } = await supabaseClient.from('support_messages')
+                .select('user_id,created_at,message,sender_role,is_read,id')
+                .order('created_at', { ascending: false }).limit(500);
+            if (error) { host.innerHTML = '<p class="text-xs text-red-300">تعذر تحميل المحادثات: ' + supportEscape(error.message) + '</p>'; return; }
+            const latest = new Map();
+            (rows || []).forEach(m => { if (!latest.has(m.user_id)) latest.set(m.user_id, m); });
+            const ids = [...latest.keys()];
+            if (!ids.length) { host.innerHTML = '<p class="text-xs text-gray-500 text-center py-3">لا توجد محادثات حتى الآن.</p>'; return; }
+            const { data: profiles } = await supabaseClient.from('profiles').select('id,username,email,full_name').in('id', ids);
+            supportChatProfiles = Object.fromEntries((profiles || []).map(p => [p.id, p]));
+            const unreadByUser = {};
+            (rows || []).forEach(m => { if (m.sender_role === 'user' && !m.is_read) unreadByUser[m.user_id] = (unreadByUser[m.user_id] || 0) + 1; });
+            host.innerHTML = ids.map(id => {
+                const p = supportChatProfiles[id] || {};
+                const label = p.username || p.full_name || p.email || 'مستخدم';
+                const last = latest.get(id);
+                const unread = unreadByUser[id] || 0;
+                return `<button type="button" onclick="openSupportAdminConversation('${id}')" class="w-full text-right rounded-xl border ${supportChatTargetUserId === id ? 'border-sky-400 bg-sky-950/50' : 'border-gray-800 bg-gray-900'} p-3 flex items-center justify-between gap-2"><span class="min-w-0"><b class="block text-xs text-white truncate">${supportEscape(label)}</b><small class="block text-[10px] text-gray-400 truncate mt-1">${supportEscape(last.message || (last.sender_role === 'user' ? 'صورة مرفقة' : 'رسالة'))}</small></span><span class="shrink-0 text-[10px] text-sky-300">${unread ? '● ' + unread + ' جديد' : 'فتح'}</span></button>`;
+            }).join('');
+        }
+
+        async function openSupportAdminConversation(userId) {
+            if (!currentUserIsAdmin || !userId) return;
+            supportChatTargetUserId = userId;
+            const p = supportChatProfiles[userId] || {};
+            supportChatTargetName = p.username || p.full_name || p.email || 'مستخدم';
+            document.getElementById('support-chat-title').textContent = '💬 ' + supportChatTargetName;
+            document.getElementById('support-chat-subtitle').textContent = 'محادثة خاصة مع هذا المستخدم فقط';
+            document.getElementById('support-chat-input').disabled = false;
+            document.getElementById('support-chat-send').disabled = false;
+            await loadSupportMessages();
+            await loadSupportAdminInbox();
+        }
+
+        async function loadSupportMessages() {
+            if (!supportChatTargetUserId) return;
+            const host = document.getElementById('support-chat-messages');
+            const { data, error } = await supabaseClient.from('support_messages').select('*')
+                .eq('user_id', supportChatTargetUserId).order('created_at', { ascending: true }).limit(300);
+            if (error) { host.innerHTML = '<p class="text-center text-xs text-red-300 py-6">تعذر تحميل الرسائل: ' + supportEscape(error.message) + '</p>'; return; }
+            const messages = data || [];
+            if (!messages.length) host.innerHTML = '<p class="text-center text-xs text-gray-500 py-10">ابدأ المحادثة بإرسال أول رسالة 👋</p>';
+            else {
+                const rendered = await Promise.all(messages.map(async m => {
+                    let imageUrl = '';
+                    if (m.image_path) {
+                        const { data: signed } = await supabaseClient.storage.from(SUPPORT_CHAT_BUCKET).createSignedUrl(m.image_path, 3600);
+                        if (signed?.signedUrl) imageUrl = `<a href="${signed.signedUrl}" target="_blank" rel="noopener"><img src="${signed.signedUrl}" alt="صورة مرفقة" class="mt-2 max-h-48 rounded-xl border border-white/10"></a>`;
+                    }
+                    const mine = m.sender_id === currentUser.id;
+                    const side = mine ? 'mr-auto bg-sky-900/60 border-sky-700/50' : 'ml-auto bg-gray-800 border-gray-700';
+                    const who = m.sender_role === 'admin' ? 'الدعم' : (currentUserIsAdmin ? supportEscape(supportChatTargetName) : 'أنت');
+                    const del = currentUserIsAdmin ? `<button type="button" onclick="deleteSupportMessage('${m.id}')" class="text-[10px] text-red-300 mr-2">حذف</button>` : '';
+                    return `<div class="max-w-[88%] ${side} border rounded-2xl p-3 text-xs text-gray-100"><div class="flex items-center justify-between gap-3 mb-1"><b class="text-[10px] text-sky-300">${who}</b><span class="text-[9px] text-gray-500">${new Date(m.created_at).toLocaleString('ar-EG')}</span></div>${m.message ? `<p class="whitespace-pre-wrap break-words leading-6">${supportEscape(m.message)}</p>` : ''}${imageUrl}${del}</div>`;
+                }));
+                host.innerHTML = rendered.join('');
+            }
+            // تعليم رسائل الطرف الآخر كمقروءة عند فتح المحادثة.
+            const unreadIds = messages.filter(m => m.sender_role !== (currentUserIsAdmin ? 'admin' : 'user') && !m.is_read).map(m => m.id);
+            if (unreadIds.length) {
+                const { error: readError } = await supabaseClient.from('support_messages').update({ is_read: true }).in('id', unreadIds);
+                if (readError) console.warn('Support mark read:', readError);
+            }
+            host.scrollTop = host.scrollHeight;
+            await updateSupportChatBadge();
+        }
+
+        async function sendSupportMessage() {
+            const targetId = supportChatTargetUserId || (!currentUserIsAdmin ? currentUser?.id : null);
+            const input = document.getElementById('support-chat-input');
+            const message = (input.value || '').trim();
+            const file = supportChatPendingImage;
+            const status = document.getElementById('support-chat-status');
+            if (!targetId || (!message && !file)) return;
+            const button = document.getElementById('support-chat-send');
+            button.disabled = true; status.textContent = 'جاري إرسال الرسالة...';
+            try {
+                let imagePath = null;
+                if (file) {
+                    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+                    const path = `${targetId}/${crypto.randomUUID()}.${ext}`;
+                    const { error: uploadError } = await supabaseClient.storage.from(SUPPORT_CHAT_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+                    if (uploadError) throw new Error('تعذر رفع الصورة. تأكد من إعداد مساحة تخزين support-chat وصلاحياتها: ' + uploadError.message);
+                    imagePath = path;
+                }
+                const row = { user_id: targetId, sender_id: currentUser.id, sender_role: currentUserIsAdmin ? 'admin' : 'user', message: message || '', image_path: imagePath, is_read: false };
+                const { error } = await supabaseClient.from('support_messages').insert(row);
+                if (error) throw error;
+                input.value = '';
+                document.getElementById('support-chat-image').value = '';
+                supportChatPendingImage = null;
+                document.getElementById('support-image-preview').classList.add('hidden');
+                status.textContent = 'تم إرسال الرسالة.';
+                await loadSupportMessages();
+                if (currentUserIsAdmin) await loadSupportAdminInbox();
+            } catch (e) { status.textContent = 'تعذر الإرسال: ' + (e.message || e); }
+            finally { button.disabled = false; }
+        }
+
+        document.addEventListener('keydown', event => {
+            if (event.target?.id === 'support-chat-input' && event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault(); sendSupportMessage();
+            }
+        });
+
+        async function deleteSupportMessage(messageId) {
+            if (!currentUserIsAdmin || !(await robhnyConfirm('هل تريد حذف هذه الرسالة نهائيًا؟'))) return;
+            const { data: msg } = await supabaseClient.from('support_messages').select('id,image_path').eq('id', messageId).maybeSingle();
+            const { error } = await supabaseClient.from('support_messages').delete().eq('id', messageId);
+            if (error) return showRobhnyNotice('تعذر حذف الرسالة: ' + error.message, 'warning');
+            if (msg?.image_path) await supabaseClient.storage.from(SUPPORT_CHAT_BUCKET).remove([msg.image_path]);
+            await loadSupportMessages();
+            await loadSupportAdminInbox();
+        }
+
+        function setupSupportChatRealtime() {
+            if (!currentUser) return;
+            if (supportChatChannel) supabaseClient.removeChannel(supportChatChannel);
+            supportChatChannel = supabaseClient.channel('support-chat-' + currentUser.id + '-' + (currentUserIsAdmin ? 'admin' : 'user'))
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'support_messages' }, payload => {
+                    const row = payload.new || payload.old || {};
+                    if (currentUserIsAdmin || row.user_id === currentUser.id) {
+                        updateSupportChatBadge();
+                        if (!document.getElementById('support-chat-modal').classList.contains('hidden')) {
+                            if (currentUserIsAdmin) { loadSupportAdminInbox(); if (supportChatTargetUserId === row.user_id) loadSupportMessages(); }
+                            else if (supportChatTargetUserId === currentUser.id) loadSupportMessages();
+                        }
+                    }
+                }).subscribe();
         }
 
         async function logout() {
