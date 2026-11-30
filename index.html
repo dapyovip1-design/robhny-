@@ -2171,9 +2171,7 @@
             }
 
             try {
-                offerWindow.document.open();
-                offerWindow.document.write('<!doctype html><html lang="ar"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Moonetix</title><body style="margin:0;background:#080d18;color:#fff;font-family:Arial,sans-serif;display:grid;place-items:center;min-height:100vh"><div style="text-align:center;padding:24px"><h3>جاري فتح العروض...</h3><p>يرجى الانتظار</p></div></body></html>');
-                offerWindow.document.close();
+                // نافذة فارغة بدون رسالة انتظار؛ يتم توجيهها مباشرة إلى رابط Moonetix عند وصوله.
 
                 const { data, error } = await supabaseClient.functions.invoke('moonetix-offerwall-link');
                 if (error) throw error;
