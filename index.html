@@ -2150,24 +2150,18 @@
             }
         }
 
-        // فتح Moonetix في صفحة ويب مستقلة مع رابط آمن مرتبط بحساب المستخدم.
+        // فتح Moonetix في نفس نافذة التطبيق لتجنب بقاء صفحة انتظار فارغة داخل WebIntoApp.
         async function openMoonetixOfferwallPage() {
             if (!currentUser?.id) {
                 alert('سجّل الدخول أولاً لفتح العروض.');
                 return;
             }
 
-            // فتح نافذة فارغة فور الضغط حتى لا يمنع المتصفح النافذة المنبثقة أثناء انتظار الرابط الآمن.
-            const offerWindow = window.open('about:blank', '_blank');
-            if (!offerWindow) {
-                alert('المتصفح منع فتح الصفحة الجديدة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم حاول مرة أخرى.');
-                return;
-            }
-            try {
-                offerWindow.document.title = 'جاري فتح عروض Moonetix...';
-                offerWindow.document.body.innerHTML = '<div style="font-family:Arial,sans-serif;text-align:center;margin:20vh 16px;color:#222"><h2>جاري تجهيز عروض Moonetix</h2><p>لحظات من فضلك...</p></div>';
+            const userIdAtStart = currentUser.id;
+            const trigger = document.activeElement;
+            if (trigger && 'disabled' in trigger) trigger.disabled = true;
 
-                const userIdAtStart = currentUser.id;
+            try {
                 const { data, error } = await supabaseClient.functions.invoke('moonetix-offerwall-link');
                 if (error) throw error;
                 if (!data?.success || typeof data.url !== 'string') throw new Error(data?.error || 'لم يتم إنشاء رابط الجدار');
@@ -2179,13 +2173,41 @@
                 if (!currentUser || currentUser.id !== userIdAtStart) {
                     throw new Error('تغير الحساب الحالي. سجّل الدخول مرة أخرى.');
                 }
-                offerWindow.location.replace(signedUrl.toString());
+
+                // نفس نافذة WebView: زر الرجوع يعيد المستخدم مباشرةً إلى ربحني.
+                window.location.assign(signedUrl.toString());
             } catch (error) {
                 console.error('Moonetix offerwall open failed:', error);
-                try { offerWindow.close(); } catch (_) {}
                 alert('تعذر فتح عروض Moonetix: ' + (error.message || 'خطأ غير معروف'));
+                if (trigger && 'disabled' in trigger) trigger.disabled = false;
             }
         }
+
+        // عند الرجوع من Moonetix حدّث الرصيد من قاعدة البيانات بدل الاعتماد على القيمة القديمة.
+        async function refreshBalanceAfterOfferwall() {
+            if (!currentUser?.id || document.visibilityState === 'hidden') return;
+            try {
+                const { data, error } = await supabaseClient
+                    .from('profiles')
+                    .select('balance')
+                    .eq('id', currentUser.id)
+                    .maybeSingle();
+                if (error) throw error;
+                if (data) {
+                    currentBalance = Number(data.balance || 0);
+                    updateBalanceUI();
+                }
+            } catch (error) {
+                console.warn('Balance refresh after Moonetix failed:', error);
+            }
+        }
+
+        window.addEventListener('pageshow', () => {
+            refreshBalanceAfterOfferwall();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') refreshBalanceAfterOfferwall();
+        });
 
         // فتح ClixWall في صفحة ويب مستقلة مع تمرير UUID الخاص بالمستخدم الحالي.
         function openClixwallOfferwallPage() {
