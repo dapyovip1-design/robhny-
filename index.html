@@ -232,7 +232,7 @@
                     <span id="notif-badge" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full"></span>
                 </button>
                 <!-- أيقونة دردشة الدعم مستقلة تمامًا عن أيقونة الإشعارات -->
-                <button id="support-chat-open-btn" onclick="openSupportChat()" class="relative bg-gray-800 hover:bg-gray-700 border border-sky-500/40 px-3 py-2 rounded-xl text-sm font-bold transition flex items-center cursor-pointer" aria-label="الدردشة">
+                <button type="button" id="support-chat-open-btn" onclick="window.openSupportChat()" class="relative z-50 bg-gray-800 hover:bg-gray-700 border border-sky-500/40 px-3 py-2 rounded-xl text-sm font-bold transition flex items-center cursor-pointer" aria-label="الدردشة">
                     💬
                     <span id="support-chat-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-sky-500 text-white text-[10px] rounded-full items-center justify-center">0</span>
                 </button>
@@ -3013,33 +3013,63 @@
         }
 
         async function openSupportChat() {
-            if (!currentUser) return showRobhnyNotice('سجّل الدخول أولاً لفتح الدردشة.', 'warning');
             const modal = document.getElementById('support-chat-modal');
-            modal.classList.remove('hidden');
-            document.getElementById('support-admin-inbox').classList.toggle('hidden', !currentUserIsAdmin);
-            document.getElementById('support-chat-title').textContent = currentUserIsAdmin ? '💬 صندوق محادثات الدعم' : '💬 دردشة ربحني';
-            document.getElementById('support-chat-subtitle').textContent = currentUserIsAdmin ? 'اختر مستخدمًا لفتح محادثته الخاصة' : 'محادثة خاصة بينك وبين فريق الدعم';
-            if (currentUserIsAdmin) {
-                supportChatTargetUserId = null;
-                document.getElementById('support-chat-messages').innerHTML = '<p class="text-center text-xs text-gray-500 py-8">اختر محادثة من القائمة بالأعلى.</p>';
-                document.getElementById('support-chat-input').disabled = true;
-                document.getElementById('support-chat-send').disabled = true;
-                await loadSupportAdminInbox();
-            } else {
-                supportChatTargetUserId = currentUser.id;
-                supportChatTargetName = 'المستخدم';
-                document.getElementById('support-chat-input').disabled = false;
-                document.getElementById('support-chat-send').disabled = false;
-                await loadSupportMessages();
+            if (!modal) {
+                console.error('Support chat modal is missing from the page.');
+                if (typeof showRobhnyNotice === 'function') showRobhnyNotice('تعذر فتح نافذة الدعم. حدّث الصفحة وحاول مرة أخرى.', 'warning');
+                return;
             }
-            await updateSupportChatBadge();
+            // إظهار النافذة مباشرةً قبل أي طلب للشبكة حتى لا يبدو الزر بلا استجابة.
+            modal.classList.remove('hidden');
+            modal.style.display = 'flex';
+            modal.style.pointerEvents = 'auto';
+            const status = document.getElementById('support-chat-status');
+            if (status) status.textContent = 'جاري فتح الدردشة...';
+            if (!currentUser) {
+                if (status) status.textContent = 'سجّل الدخول أولاً لفتح الدردشة.';
+                if (typeof showRobhnyNotice === 'function') showRobhnyNotice('سجّل الدخول أولاً لفتح الدردشة.', 'warning');
+                return;
+            }
+            try {
+                const inbox = document.getElementById('support-admin-inbox');
+                const title = document.getElementById('support-chat-title');
+                const subtitle = document.getElementById('support-chat-subtitle');
+                const messages = document.getElementById('support-chat-messages');
+                const input = document.getElementById('support-chat-input');
+                const send = document.getElementById('support-chat-send');
+                if (inbox) inbox.classList.toggle('hidden', !currentUserIsAdmin);
+                if (title) title.textContent = currentUserIsAdmin ? '💬 صندوق محادثات الدعم' : '💬 دردشة ربحني';
+                if (subtitle) subtitle.textContent = currentUserIsAdmin ? 'اختر مستخدمًا لفتح محادثته الخاصة' : 'محادثة خاصة بينك وبين فريق الدعم';
+                if (currentUserIsAdmin) {
+                    supportChatTargetUserId = null;
+                    if (messages) messages.innerHTML = '<p class="text-center text-xs text-gray-500 py-8">اختر محادثة من القائمة بالأعلى.</p>';
+                    if (input) input.disabled = true;
+                    if (send) send.disabled = true;
+                    await loadSupportAdminInbox();
+                } else {
+                    supportChatTargetUserId = currentUser.id;
+                    supportChatTargetName = 'المستخدم';
+                    if (input) input.disabled = false;
+                    if (send) send.disabled = false;
+                    await loadSupportMessages();
+                }
+                await updateSupportChatBadge();
+                if (status) status.textContent = '';
+            } catch (error) {
+                console.error('Open support chat failed:', error);
+                if (status) status.textContent = 'تعذر تحميل الدردشة: ' + (error?.message || 'خطأ غير معروف');
+            }
         }
+        // تصدير الدوال صراحةً حتى تعمل أزرار onclick في WebView / WebIntoApp.
+        window.openSupportChat = openSupportChat;
 
         function closeSupportChat() {
-            document.getElementById('support-chat-modal')?.classList.add('hidden');
+            const modal = document.getElementById('support-chat-modal');
+            if (modal) { modal.classList.add('hidden'); modal.style.display = 'none'; }
             if (supportChatRefreshTimer) clearInterval(supportChatRefreshTimer);
             supportChatRefreshTimer = null;
         }
+        window.closeSupportChat = closeSupportChat;
 
         let supportSelectedProfile = null;
         function supportProfileAvatar(avatar) {
