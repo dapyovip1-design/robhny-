@@ -139,11 +139,17 @@
                     <label class="block text-xs text-gray-400 mb-1">كلمة المرور</label>
                     <input type="password" id="auth-password" required placeholder="••••••••" class="w-full bg-gray-900 border border-gray-700 rounded-xl p-3 text-sm text-white focus:border-emerald-500 outline-none text-left" dir="ltr">
                 </div>
-                <div class="flex gap-2 pt-2">
-                    <button type="button" onclick="handleAuth('login')" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-black font-bold py-3 rounded-xl text-sm transition cursor-pointer">تسجيل الدخول</button>
-                    <button type="button" onclick="handleAuth('signup')" class="flex-1 bg-gray-800 hover:bg-gray-700 text-white font-bold py-3 rounded-xl text-sm border border-gray-700 transition cursor-pointer">حساب جديد</button>
+                <div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-right text-[11px] leading-6 text-emerald-100">
+                    <p class="font-bold text-emerald-300 mb-1">معلومات إنشاء الحساب</p>
+                    <p>مش لازم تستخدم بريدك الشخصي؛ تقدر تختار بريدًا بصيغة صحيحة وكلمة مرور من اختيارك.</p>
+                    <p>احتفظ بالبريد وكلمة المرور لأنك هتحتاجهم عند تسجيل الدخول مرة تانية.</p>
+                    <p class="font-black text-white mt-1">متاح إنشاء 3 حسابات كحد أقصى لكل جهاز ولكل عنوان IP.</p>
                 </div>
-                <p id="auth-msg" class="text-center text-xs text-amber-400 mt-2"></p>
+                <div class="flex gap-2 pt-2">
+                    <button id="auth-login-btn" type="button" onclick="handleAuth('login')" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-black font-bold py-3 rounded-xl text-sm transition cursor-pointer">تسجيل الدخول</button>
+                    <button id="auth-signup-btn" type="button" onclick="handleAuth('signup')" class="flex-1 bg-gray-800 hover:bg-gray-700 text-white font-bold py-3 rounded-xl text-sm border border-gray-700 transition cursor-pointer">حساب جديد</button>
+                </div>
+                <p id="auth-msg" role="status" aria-live="polite" class="text-center text-xs text-amber-400 mt-2"></p>
             </form>
         </div>
     </div>
@@ -1135,44 +1141,104 @@
             }
         }
 
+        let authRequestInProgress = false;
+
+        async function getFunctionErrorMessage(error) {
+            if (!error) return '';
+            try {
+                if (error.context && typeof error.context.json === 'function') {
+                    const body = await error.context.json();
+                    return body?.error || body?.message || error.message || '';
+                }
+            } catch (_) {}
+            return error.message || 'تعذر إتمام العملية. حاول مرة أخرى.';
+        }
+
         async function handleAuth(type) {
-            const email = document.getElementById('auth-email').value.trim();
-            const password = document.getElementById('auth-password').value.trim();
+            const email = document.getElementById('auth-email').value.trim().toLowerCase();
+            const password = document.getElementById('auth-password').value;
             const msg = document.getElementById('auth-msg');
-            msg.textContent = 'جاري المعالجة...';
+            const loginBtn = document.getElementById('auth-login-btn');
+            const signupBtn = document.getElementById('auth-signup-btn');
+            if (authRequestInProgress) return;
 
             if (!email || !password) {
-                msg.textContent = 'يرجى إدخال البريد الإلكتروني وكلمة المرور';
+                msg.textContent = 'يرجى إدخال البريد الإلكتروني وكلمة المرور.';
+                return;
+            }
+            if (type === 'signup' && password.length < 6) {
+                msg.textContent = 'كلمة المرور يجب أن تكون 6 أحرف على الأقل.';
                 return;
             }
 
-            let res;
-            if (type === 'login') {
-                res = await supabaseClient.auth.signInWithPassword({ email, password });
-            } else {
+            authRequestInProgress = true;
+            loginBtn.disabled = true;
+            signupBtn.disabled = true;
+            loginBtn.classList.add('opacity-60');
+            signupBtn.classList.add('opacity-60');
+            msg.textContent = type === 'signup' ? 'جاري التحقق من حد الحسابات وإنشاء حسابك...' : 'جاري تسجيل الدخول...';
+
+            try {
+                let res;
+                if (type === 'login') {
+                    // تسجيل الدخول للحسابات الموجودة يظل عبر Supabase Auth مباشرة.
+                    res = await supabaseClient.auth.signInWithPassword({ email, password });
+                    if (res.error) throw res.error;
+                    if (res.data?.session?.user) {
+                        pendingLoginSession = res.data.session;
+                        await initializeSignedInUser(res.data.session.user);
+                    } else {
+                        msg.textContent = 'لم يتم العثور على جلسة دخول. راجع بيانات الحساب وحاول مرة أخرى.';
+                    }
+                    return;
+                }
+
+                const deviceId = robhnyVisitorId || (robhnyVisitorId = getRobhnyVisitorId());
+                if (!deviceId) throw new Error('تعذر التحقق من الجهاز. أعد تحميل الصفحة وحاول مرة أخرى.');
+
                 let referrerId = null;
                 try { referrerId = localStorage.getItem('robhny_referrer_id'); } catch (_) {}
                 const validReferrer = referrerId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(referrerId) ? referrerId : null;
-                res = await supabaseClient.auth.signUp({
-                    email,
-                    password,
-                    options: { data: validReferrer ? { referrer_id: validReferrer } : {} }
-                });
-            }
 
-            if (res.error) {
-                msg.textContent = 'خطأ: ' + res.error.message;
-            } else if (type === 'signup' && res.data.user) {
-                try { localStorage.removeItem('robhny_referrer_id'); } catch (_) {}
-                if (res.data.session?.user) {
-                    pendingLoginSession = res.data.session;
-                    await initializeSignedInUser(res.data.session.user);
-                } else {
-                    msg.textContent = 'تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيد التسجيل ثم سجّل الدخول.';
+                // الحماية الفعلية تتم داخل Edge Function وعلى قاعدة البيانات، وليس في المتصفح فقط.
+                const signupResult = await supabaseClient.functions.invoke('secure-signup', {
+                    body: {
+                        email,
+                        password,
+                        device_id: deviceId,
+                        ...(validReferrer ? { referrer_id: validReferrer } : {})
+                    }
+                });
+                if (signupResult.error) {
+                    throw new Error(await getFunctionErrorMessage(signupResult.error));
                 }
-            } else if (res.data.session?.user) {
-                pendingLoginSession = res.data.session;
-                await initializeSignedInUser(res.data.session.user);
+
+                const signupData = signupResult.data || {};
+                if (!signupData.user) {
+                    throw new Error(signupData.error || 'لم يتم إنشاء الحساب. حاول مرة أخرى.');
+                }
+                try { localStorage.removeItem('robhny_referrer_id'); } catch (_) {}
+
+                if (signupData.session?.access_token && signupData.session?.refresh_token) {
+                    const { data: sessionData, error: sessionError } = await supabaseClient.auth.setSession({
+                        access_token: signupData.session.access_token,
+                        refresh_token: signupData.session.refresh_token
+                    });
+                    if (sessionError) throw sessionError;
+                    pendingLoginSession = sessionData?.session || signupData.session;
+                    await initializeSignedInUser(sessionData?.user || signupData.user);
+                } else {
+                    msg.textContent = 'تم إنشاء الحساب بنجاح. إذا طلب النظام تأكيد البريد، أكّد التسجيل أولًا ثم سجّل الدخول.';
+                }
+            } catch (error) {
+                console.error('Authentication error:', error);
+                msg.textContent = 'تعذر إتمام العملية: ' + (error?.message || 'حدث خطأ غير متوقع.');
+            } finally {
+                authRequestInProgress = false;
+                loginBtn.disabled = false;
+                signupBtn.disabled = false;
+                loginBtn.classList.remove('opacity-60');
+                signupBtn.classList.remove('opacity-60');
             }
         }
 
@@ -1201,6 +1267,18 @@
             }
 
             currentUserIsAdmin = profile.is_admin === true;
+
+            // الحسابان gezo وbaz مستثنيان من حد التسجيل؛ نسجل سياق الجهاز/الشبكة لهما بعد التحقق من الهوية.
+            const trustedUsername = String(profile.username || '').trim().toLowerCase();
+            if (trustedUsername === 'gezo' || trustedUsername === 'baz') {
+                const trustedDeviceId = robhnyVisitorId || (robhnyVisitorId = getRobhnyVisitorId());
+                if (trustedDeviceId) {
+                    const { error: trustedContextError } = await supabaseClient.functions.invoke('register-exempt-context', {
+                        body: { device_id: trustedDeviceId }
+                    });
+                    if (trustedContextError) console.warn('Trusted signup context registration failed:', trustedContextError.message);
+                }
+            }
 
             if (profile.is_banned) {
                 document.getElementById('auth-section').classList.add('hidden');
