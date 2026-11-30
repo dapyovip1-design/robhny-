@@ -2150,7 +2150,8 @@
             }
         }
 
-        // فتح Moonetix في نفس نافذة التطبيق لتجنب بقاء صفحة انتظار فارغة داخل WebIntoApp.
+        // فتح Moonetix كنافذة مستقلة مثل ClixWall داخل WebIntoApp.
+        // تُفتح النافذة فور ضغطة المستخدم حتى لا يمنعها WebView، ثم نضع فيها الرابط الموقّع بعد جلبه من الخادم.
         async function openMoonetixOfferwallPage() {
             if (!currentUser?.id) {
                 alert('سجّل الدخول أولاً لفتح العروض.');
@@ -2161,7 +2162,19 @@
             const trigger = document.activeElement;
             if (trigger && 'disabled' in trigger) trigger.disabled = true;
 
+            // هذه نفس آلية فتح ClixWall: نافذة جديدة بدل استبدال صفحة ربحني.
+            const offerWindow = window.open('about:blank', '_blank');
+            if (!offerWindow) {
+                if (trigger && 'disabled' in trigger) trigger.disabled = false;
+                alert('تعذر فتح نافذة Moonetix. اسمح بفتح النوافذ الجديدة داخل التطبيق ثم حاول مرة أخرى.');
+                return;
+            }
+
             try {
+                offerWindow.document.open();
+                offerWindow.document.write('<!doctype html><html lang="ar"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Moonetix</title><body style="margin:0;background:#080d18;color:#fff;font-family:Arial,sans-serif;display:grid;place-items:center;min-height:100vh"><div style="text-align:center;padding:24px"><h3>جاري فتح العروض...</h3><p>يرجى الانتظار</p></div></body></html>');
+                offerWindow.document.close();
+
                 const { data, error } = await supabaseClient.functions.invoke('moonetix-offerwall-link');
                 if (error) throw error;
                 if (!data?.success || typeof data.url !== 'string') throw new Error(data?.error || 'لم يتم إنشاء رابط الجدار');
@@ -2174,11 +2187,12 @@
                     throw new Error('تغير الحساب الحالي. سجّل الدخول مرة أخرى.');
                 }
 
-                // نفس نافذة WebView: زر الرجوع يعيد المستخدم مباشرةً إلى ربحني.
-                window.location.assign(signedUrl.toString());
+                offerWindow.location.replace(signedUrl.toString());
             } catch (error) {
                 console.error('Moonetix offerwall open failed:', error);
+                try { offerWindow.close(); } catch (_) {}
                 alert('تعذر فتح عروض Moonetix: ' + (error.message || 'خطأ غير معروف'));
+            } finally {
                 if (trigger && 'disabled' in trigger) trigger.disabled = false;
             }
         }
